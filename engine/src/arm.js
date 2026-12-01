@@ -69,19 +69,38 @@ function longCache(ttlMs = 60 * 60 * 1000) {
 }
 const { DisconnectReason, Browsers, fetchLatestBaileysVersion, makeCacheableSignalKeyStore } = baileys;
 
+// The WhatsApp Web client version we announce. WhatsApp rejects old versions with 405, and the
+// version Baileys recommends can lag behind, so ask web.whatsapp.com first and refresh often.
+const { fetchLatestWaWebVersion } = baileys;
+const VERSION_TTL = 30 * 60_000;
 let cachedVersion = null;
+let cachedAt = 0;
+const withTimeout = (p) =>
+  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('version lookup timeout')), 8000))]);
 async function waVersion() {
-  if (cachedVersion) return cachedVersion;
+  if (process.env.WA_VERSION) return process.env.WA_VERSION.split('.').map(Number);
+  if (cachedVersion && Date.now() - cachedAt < VERSION_TTL) return cachedVersion;
+  let version;
   try {
-    const { version } = await Promise.race([
-      fetchLatestBaileysVersion(),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('version lookup timeout')), 5000)),
-    ]);
-    cachedVersion = version;
-  } catch {
-    cachedVersion = undefined;
+    const r = await withTimeout(fetchLatestWaWebVersion({}));
+    if (r?.isLatest) version = r.version;
+  } catch {}
+  if (!version) {
+    try {
+      const r = await withTimeout(fetchLatestBaileysVersion());
+      version = r?.version;
+    } catch {}
   }
-  return cachedVersion;
+  if (version) {
+    cachedVersion = version;
+    cachedAt = Date.now();
+    log.info({ version: version.join('.') }, 'whatsapp web version');
+  }
+  return cachedVersion || undefined;
+}
+// 405 = WhatsApp refused our client version – look it up again on the next try
+function forgetWaVersion() {
+  cachedAt = 0;
 }
 
 // Set by the engine: which groups matter to which station (see help.js `relevance`).
@@ -738,7 +757,8 @@ class Arm {
       if (this.stopped) return;
       await this.auth?.flush().catch(() => {});
       const code = u.lastDisconnect?.error?.output?.statusCode;
-      log.warn({ arm: this.name, code }, 'arm connection closed');
+      log.warn({ arm: this.name, code }, `arm connection closed (code ${code})`);
+      if (code === 405) forgetWaVersion();
 
       if (code === DisconnectReason.restartRequired) {
         // normal right after scanning the QR – a newly linked number starts with a slow warm-up
