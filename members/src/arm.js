@@ -186,13 +186,13 @@ class Arm {
   async start() {
     const baileys = require('@whiskeysockets/baileys');
     const makeWASocket = baileys.default || baileys.makeWASocket;
-    const { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, makeCacheableSignalKeyStore } = baileys;
+    const { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, fetchLatestWaWebVersion, makeCacheableSignalKeyStore } = baileys;
     fs.mkdirSync(this.authDir, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
     let version;
     try {
       ({ version } = await Promise.race([
-        fetchLatestBaileysVersion(),
+        (async () => { try { const w = await fetchLatestWaWebVersion({}); if (w?.isLatest) return w; } catch {} return fetchLatestBaileysVersion(); })() /* live WhatsApp Web version first – old versions get 405 */,
         new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000)),
       ]));
     } catch {}
