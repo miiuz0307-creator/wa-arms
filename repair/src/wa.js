@@ -25,6 +25,8 @@ async function lib() {
     makeCacheableSignalKeyStore: pick('makeCacheableSignalKeyStore'),
     downloadMediaMessage: pick('downloadMediaMessage'),
     generateWAMessageFromContent: pick('generateWAMessageFromContent'),
+    fetchLatestWaWebVersion: pick('fetchLatestWaWebVersion'),
+    fetchLatestBaileysVersion: pick('fetchLatestBaileysVersion'),
   };
   return B;
 }
@@ -228,11 +230,18 @@ function createWhatsApp({ store, secret, log, onMessage, onOpen, onGroupFound, b
     if (sock) return status;
     stopped = false;
     set({ state: 'connecting', error: null });
-    const { makeWASocket, Browsers, makeCacheableSignalKeyStore } = await lib();
+    const { makeWASocket, Browsers, makeCacheableSignalKeyStore, fetchLatestWaWebVersion, fetchLatestBaileysVersion } = await lib();
+    // Live WhatsApp Web version: WhatsApp rejects old versions with 405 (01/12/2026)
+    let version;
+    for (const fn of [fetchLatestWaWebVersion, fetchLatestBaileysVersion]) {
+      if (version || typeof fn !== 'function') continue;
+      try { const r = await fn({}); if (r?.isLatest) version = r.version; } catch {}
+    }
     auth = auth || (await useDbAuthState(store, secret, log));
     const { state, saveCreds } = auth;
     const keys = makeCacheableSignalKeyStore ? makeCacheableSignalKeyStore(state.keys, quiet) : state.keys;
     const s = makeWASocket({
+      ...(version ? { version } : {}),
       auth: { creds: state.creds, keys },
       logger: quiet,
       shouldIgnoreJid: ignore,
