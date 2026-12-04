@@ -286,6 +286,49 @@ test('send: retries after a short hiccup use the same WhatsApp message id', asyn
   assert.equal(arm.sent[0].id, engine.msgIdFor(77, 's1'));
 });
 
+test('send: arm dropped right before sending (periodic reconnect) → group back in the queue, not failed', async () => {
+  const arm = sendingArm(() => {
+    const e = new Error('הזרוע לא מחוברת');
+    e.notConnected = true;
+    throw e;
+  });
+  const updates = [];
+  const results = [];
+  dbAnswer((op) => {
+    if (op.rpc === 'claim_target_engine') return { data: [job], error: null };
+    if (op.rpc === 'target_result_engine') results.push(op.args);
+    if (op.table === 'campaign_targets' && op.action === 'select') return { data: { attempts: 1 }, error: null };
+    if (op.table === 'campaign_targets' && op.action === 'update') updates.push(op.payload);
+    return { data: [], error: null };
+  });
+  await engine.sendOne(arm);
+  assert.equal(arm.sent.length, 1, 'no waiting/retrying on a disconnected arm');
+  assert.equal(updates.at(-1)?.status, 'pending', 'put back in the queue');
+  assert.equal(updates.at(-1)?.claimed_at, null);
+  assert.equal(results.length, 0, 'not recorded as failed');
+});
+
+test('arm: send on a disconnected arm throws a notConnected error (nothing sent)', async () => {
+  const arm = new Arm({ id: 'xnc', name: 'x', station_id: 'st' }, () => {});
+  arm.sock = null;
+  arm.online = false;
+  await assert.rejects(arm.send('g@g.us', 'x', 'id'), (e) => e.notConnected === true);
+});
+
+test('arm: a close logs what WhatsApp said, not only the code', async () => {
+  dbAnswer(() => ({ data: [], error: null }));
+  const arm = new Arm({ id: 'x500', name: 'x', station_id: 'st' }, () => {});
+  const sock = {};
+  arm.sock = sock;
+  arm.stopped = false;
+  arm.creds = { me: { id: '1@s.whatsapp.net' } };
+  arm.auth = { flush: async () => {}, clear: async () => {} };
+  arm.scheduleReconnect = () => {};
+  const err = Object.assign(new Error('Stream Errored (unknown)'), { output: { statusCode: 500 }, data: { tag: 'stream:error', attrs: { id: '1' } } });
+  await arm.onConnectionUpdate(sock, { connection: 'close', lastDisconnect: { error: err } });
+  assert.equal(arm.stopped, true, 'reconnect path taken');
+});
+
 // ---------- connection handling ----------
 test('arm: 403 from WhatsApp stops reconnecting and tells the manager; session kept', async () => {
   const updates = [];

@@ -757,7 +757,15 @@ class Arm {
       if (this.stopped) return;
       await this.auth?.flush().catch(() => {});
       const code = u.lastDisconnect?.error?.output?.statusCode;
-      log.warn({ arm: this.name, code }, `arm connection closed (code ${code})`);
+      // what WhatsApp actually said (e.g. "Stream Errored (unknown)" + the node's tag) – code 500 alone
+      // is Baileys' catch-all, so without this the periodic reconnects cannot be told apart
+      const err = u.lastDisconnect?.error;
+      const node = err?.data && typeof err.data === 'object' ? err.data : null;
+      const upMin = this.onlineAt ? Math.round((Date.now() - this.onlineAt) / 60_000) : null;
+      log.warn(
+        { arm: this.name, code, reason: String(err?.message || '').slice(0, 120), tag: node?.tag, attrs: node?.tag ? node.attrs : node || undefined, upMin },
+        `arm connection closed (code ${code})`,
+      );
       if (code === 405) forgetWaVersion();
 
       if (code === DisconnectReason.restartRequired) {
@@ -948,7 +956,12 @@ class Arm {
   // messageId: a fixed id per distribution target, so a retry of the same send is the same
   // WhatsApp message (recipients drop a repeated id) instead of a second copy of the ride.
   async send(jid, text, messageId) {
-    if (!this.sock || !this.online) throw new Error('הזרוע לא מחוברת');
+    if (!this.sock || !this.online) {
+      // nothing was sent: the caller puts the group back in the queue (reconnects take a few seconds)
+      const e = new Error('הזרוע לא מחוברת');
+      e.notConnected = true;
+      throw e;
+    }
     const t0 = Date.now();
     let timer;
     this.lastSendAt = Date.now();

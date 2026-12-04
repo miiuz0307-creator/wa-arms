@@ -308,6 +308,7 @@ async function sendOne(arm) {
   let ok = false;
   let errText = null;
   let uncertain = false;
+  let notConnected = false;
   const messageId = msgIdFor(job.target_id, arm.id);
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
@@ -318,6 +319,10 @@ async function sendOne(arm) {
       errText = e?.message || 'שגיאת שליחה';
       if (e?.uncertain) {
         uncertain = true;
+        break;
+      }
+      if (e?.notConnected) {
+        notConnected = true; // nothing went out – waiting here is pointless, give the group back
         break;
       }
       if (!HICCUP.test(errText) || attempt === 3) break;
@@ -368,7 +373,9 @@ async function sendOne(arm) {
   }
 
   // refused for now → slow down and put the group back in the queue instead of failing it
-  if (THROTTLED.test(errText) || HICCUP.test(errText) || NO_PERMISSION.test(errText)) {
+  // the arm dropped between taking the group and sending (WhatsApp reconnects every ~50 min): nothing
+  // was sent, so the group goes back to the queue instead of being marked failed for this ride
+  if (notConnected || THROTTLED.test(errText) || HICCUP.test(errText) || NO_PERMISSION.test(errText)) {
     if (THROTTLED.test(errText)) slowDown(arm);
     const { data: row } = await db.from('campaign_targets').select('attempts').eq('id', job.target_id).single();
     if ((row?.attempts || 0) < MAX_REQUEUES) {
