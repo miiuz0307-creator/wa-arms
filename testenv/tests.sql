@@ -907,7 +907,7 @@ exception when others then perform testkit.check(true, 'notify: push table is cl
 reset role;
 select testkit.check((select station_id from push_subscriptions where endpoint = 'https://push.example/abc') = '0000000a-0000-0000-0000-000000000000', 'notify: a phone is registered to its station');
 
--- ========== promo block removed only for chosen groups (1.33) ==========
+-- ========== promo block removed only for chosen groups (1.34) ==========
 -- claim_target_core is the untouched production function; a stub here returns fixed rows so the test is only about the text
 insert into campaigns (id, kind, status, message_text, final_text, station_id) values ('00000000-0000-0000-0000-0000000000f1', 'help', 'running', 'x', 'x', '0000000a-0000-0000-0000-000000000000');
 insert into campaign_targets (id, campaign_id, wa_group_id, group_name, station_id) overriding system value values

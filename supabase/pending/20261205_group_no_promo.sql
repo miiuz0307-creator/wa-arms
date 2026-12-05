@@ -1,7 +1,7 @@
--- 1.33: groups that get rides WITHOUT the promo block ("🚨 ימים אחרונים לצירופים ..." to the end).
+-- 1.34: groups that get rides WITHOUT the promo block ("🚨 ימים אחרונים לצירופים ..." to the end).
 -- The production claim_target is kept untouched (renamed to claim_target_core); the new claim_target
 -- calls it and only changes the text for groups listed in app_settings.no_promo_groups.
--- Additive: one new column, no data removed. Rollback: supabase/releases/1.33_rollback.sql
+-- Additive: one new column, no data removed. Rollback: supabase/releases/1.34_rollback.sql
 
 alter table public.app_settings add column if not exists no_promo_groups text[] not null default '{}';
 
