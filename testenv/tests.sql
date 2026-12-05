@@ -907,4 +907,24 @@ exception when others then perform testkit.check(true, 'notify: push table is cl
 reset role;
 select testkit.check((select station_id from push_subscriptions where endpoint = 'https://push.example/abc') = '0000000a-0000-0000-0000-000000000000', 'notify: a phone is registered to its station');
 
+-- ========== promo block removed only for chosen groups (1.33) ==========
+-- claim_target_core is the untouched production function; a stub here returns fixed rows so the test is only about the text
+insert into campaigns (id, kind, status, message_text, final_text, station_id) values ('00000000-0000-0000-0000-0000000000f1', 'help', 'running', 'x', 'x', '0000000a-0000-0000-0000-000000000000');
+insert into campaign_targets (id, campaign_id, wa_group_id, group_name, station_id) overriding system value values
+ (990001, '00000000-0000-0000-0000-0000000000f1', 'promo-off@g.us', 'off', '0000000a-0000-0000-0000-000000000000'),
+ (990002, '00000000-0000-0000-0000-0000000000f1', 'promo-on@g.us', 'on', '0000000a-0000-0000-0000-000000000000');
+update app_settings set no_promo_groups = array['promo-off@g.us'] where station_id = '0000000a-0000-0000-0000-000000000000';
+alter function public.claim_target_core(uuid) rename to claim_target_core_real;
+create function public.claim_target_core(p_arm uuid) returns table(target_id bigint, campaign_id uuid, wa_group_id text, final_text text) language sql as $s$
+  select x.id, x.campaign_id, x.wa_group_id, E'נסיעה מירושלים\n\n*לבקש במס הזה בלבד👇🏻*\n050-1\n🚖✨ תחנת 8080* ✨🚖\n\n*🚨 ימים אחרונים לצירופים‼️*\n*🔥 50 ₪ לחודש בלבד!*\n*📲 להצטרפות: 052-235-5024*'
+    from campaign_targets x where x.id in (990001, 990002) $s$;
+create temp table promo_r as select * from public.claim_target('00000000-0000-0000-0001-00000000000a');
+select testkit.check((select final_text from promo_r where target_id = 990001) = E'נסיעה מירושלים\n\n*לבקש במס הזה בלבד👇🏻*\n050-1\n🚖✨ תחנת 8080* ✨🚖', 'promo: chosen group gets the ride without the promo block (ride and phone kept)', (select final_text from promo_r where target_id = 990001));
+select testkit.check((select final_text from promo_r where target_id = 990002) like '%ימים אחרונים לצירופים%להצטרפות: 052-235-5024*', 'promo: other groups still get the promo block');
+select testkit.check((select count(*) from promo_r) = 2, 'promo: no group is dropped');
+drop function public.claim_target_core(uuid);
+alter function public.claim_target_core_real(uuid) rename to claim_target_core;
+delete from campaign_targets where id in (990001, 990002); delete from campaigns where id = '00000000-0000-0000-0000-0000000000f1';
+update app_settings set no_promo_groups = '{}' where station_id = '0000000a-0000-0000-0000-000000000000';
+
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(left(detail, 80), '') from testkit.results where name not like '%(update attempted)%' order by n;
