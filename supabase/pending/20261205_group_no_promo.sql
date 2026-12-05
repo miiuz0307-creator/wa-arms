@@ -21,7 +21,7 @@ language sql security definer set search_path = public as $$
     from public.claim_target_core(p_arm) c;
 $$;
 
-revoke all on function public.claim_target(uuid) from public;
+revoke all on function public.claim_target(uuid) from public, anon, authenticated;
 grant execute on function public.claim_target(uuid) to service_role;
 
 -- 8080 home station: סיירת בעל עגולה gets rides without the promo block
